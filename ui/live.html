@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirWatch | North India Air Quality</title><link rel="stylesheet" href="/ui/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 18h7"/></svg></div>
+    <div><h1>AirWatch North India</h1><small>Cloud-native air quality intelligence · UCS531</small></div></div>
+  <nav class="nav"><a class="active" href="/">Live monitor</a><a href="/seasonal">Seasonal analysis</a><a href="/api/aggregations" target="_blank">REST API</a></nav>
+  <div class="status"><span class="pill"><span class="dot"></span><span id="live">Connecting</span></span><span class="pill warn">Sample data</span></div>
+</header>
+<main class="wrap">
+  <section class="hero"><h2>Air quality across North Indian cities</h2>
+  <p>Readings flow through a serverless pipeline (SQS, Lambda handler, DynamoDB, S3) and are aggregated into 3-hour averages. Categories follow CPCB AQI breakpoints (indicative).</p></section>
+  <section class="kpis" id="kpis"></section>
+  <div class="section-title"><h3>City status</h3><span id="refreshed"></span></div>
+  <section class="grid" id="cards"></section>
+  <div class="section-title"><h3>PM2.5 ranking</h3><span>3-hour average, µg/m³</span></div>
+  <section class="panel"><div id="rank"></div><div class="legend" id="legend"></div></section>
+  <div class="section-title"><h3>Data pipeline</h3><span>Running on a local AWS simulator (moto)</span></div>
+  <section class="panel"><div class="pipeline">
+    <div class="node"><b>Producers</b><span>Mock sensor readings (JSON)</span></div><div class="arrow">&rarr;</div>
+    <div class="node"><b>Amazon SQS</b><span>Message queue</span></div><div class="arrow">&rarr;</div>
+    <div class="node"><b>Lambda handler</b><span>Validate, save, aggregate</span></div><div class="arrow">&rarr;</div>
+    <div class="node"><b>DynamoDB</b><span>Measurements + aggregations</span></div><div class="arrow">&rarr;</div>
+    <div class="node"><b>S3 + REST API</b><span>Static page, Flask endpoints</span></div>
+  </div></section>
+  <div class="footer">Values shown are illustrative sample data generated for demonstration, not real measurements. Categories follow CPCB AQI breakpoints and health text is indicative (the official AQI uses 24-hour averages). Based on the open-source RushilDaya/airquality pipeline, extended with North India data, a REST API, a MapReduce seasonal analysis and this dashboard.</div>
+</main>
+<script>
+const COLORS={"Good":"#1faa59","Satisfactory":"#86c440","Moderate":"#f2c230","Poor":"#f08a24","Very Poor":"#e0412f","Severe":"#9b1c2c"};
+const ADVICE={
+ "Good":"Air quality is good and poses little or no risk.",
+ "Satisfactory":"Minor breathing discomfort possible for sensitive people.",
+ "Moderate":"Breathing discomfort likely for people with lung or heart disease, children and older adults.",
+ "Poor":"Breathing discomfort for most people on prolonged exposure. Limit outdoor exertion.",
+ "Very Poor":"Respiratory illness likely on prolonged exposure. Sensitive groups should stay indoors.",
+ "Severe":"Serious health impact even on healthy people. Avoid outdoor activity."};
+const SCALE={"PM2.5":300,"PM10":500};
+const LEGEND=[["Good","0-30"],["Satisfactory","31-60"],["Moderate","61-90"],["Poor","91-120"],["Very Poor","121-250"],["Severe","250+"]];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function textOn(c){return (c==="Satisfactory"||c==="Moderate")?"#101828":"#fff";}
+function gauge(value,color){
+  const C=Math.PI*70, frac=Math.min(value/300,1);
+  return '<svg class="gauge" viewBox="0 0 180 110" aria-hidden="true">'+
+   '<path d="M20 90 A70 70 0 0 1 160 90" fill="none" stroke="#1a2748" stroke-width="12" stroke-linecap="round"/>'+
+   '<path d="M20 90 A70 70 0 0 1 160 90" fill="none" stroke="'+color+'" stroke-width="12" stroke-linecap="round" stroke-dasharray="'+(frac*C).toFixed(1)+' '+C.toFixed(1)+'"/>'+
+   '<text x="90" y="80" text-anchor="middle" fill="#eaf0fb" font-size="30" font-weight="700">'+Math.round(value)+'</text>'+
+   '<text x="90" y="100" text-anchor="middle" fill="#8c9bbd" font-size="10">PM2.5 µg/m³</text></svg>';
+}
+function kpi(k,v,s,color){return '<div class="kpi"><div class="k">'+k+'</div><div class="v"'+(color?' style="color:'+color+'"':'')+'>'+v+'</div><div class="s">'+s+'</div></div>';}
+function render(rows){
+  const by={}; rows.forEach(r=>{(by[r.city]=by[r.city]||[]).push(r);});
+  const cities=Object.keys(by).sort();
+  const cards=document.getElementById("cards");
+  if(!cities.length){
+    cards.innerHTML='<div class="empty">No data yet. Run <code>python run_local.py</code> to send readings through the pipeline.</div>';
+    document.getElementById("kpis").innerHTML=""; document.getElementById("rank").innerHTML=""; return;
+  }
+  const pm25=rows.filter(r=>r.param==="PM2.5");
+  const worst=pm25.length?pm25.reduce((a,b)=>b.value>a.value?b:a):null;
+  const avg=pm25.length?pm25.reduce((s,r)=>s+r.value,0)/pm25.length:null;
+  const total=rows.reduce((s,r)=>s+r.measurements,0);
+  document.getElementById("kpis").innerHTML=
+    kpi("Cities monitored",cities.length,"North India sample set")+
+    (worst?kpi("Highest PM2.5",worst.value.toFixed(0)+' <span style="font-size:14px;color:#8c9bbd">µg/m³</span>',esc(worst.city)+" · "+worst.category,COLORS[worst.category]):"")+
+    (avg!==null?kpi("Average PM2.5",avg.toFixed(0)+' <span style="font-size:14px;color:#8c9bbd">µg/m³</span>',"Across all cities"):"")+
+    kpi("Readings aggregated",total,"Within the 3-hour windows");
+  let html="";
+  cities.forEach(city=>{
+    const items=by[city];
+    const p=items.find(r=>r.param==="PM2.5")||items[0];
+    const col=COLORS[p.category]||"#999";
+    let others="";
+    items.filter(r=>r!==p).sort((a,b)=>a.param.localeCompare(b.param)).forEach(r=>{
+      const c=COLORS[r.category]||"#999", w=Math.min(r.value/(SCALE[r.param]||300)*100,100);
+      others+='<div class="mini"><b>'+esc(r.param)+' '+r.value.toFixed(0)+'</b><div class="track"><div class="fill" style="width:'+w.toFixed(0)+'%;background:'+c+'"></div></div><span>'+r.category+'</span></div>';
+    });
+    html+='<div class="card"><div class="card-head"><h4>'+esc(city)+'</h4><span class="badge" style="background:'+col+';color:'+textOn(p.category)+'">'+p.category+'</span></div>'+
+      gauge(p.value,col)+others+'<div class="advice">'+(ADVICE[p.category]||"")+'</div>'+
+      '<div class="meta">'+p.measurements+' readings in '+p.window_hours+'h window · updated '+esc(p.last_updated_local)+'</div></div>';
+  });
+  cards.innerHTML=html;
+  const sorted=pm25.slice().sort((a,b)=>b.value-a.value);
+  const max=Math.max(300,sorted.length?sorted[0].value:0);
+  document.getElementById("rank").innerHTML=sorted.map(r=>
+    '<div class="rank"><div>'+esc(r.city)+'</div><div class="bar"><i style="width:'+(r.value/max*100).toFixed(0)+'%;background:'+COLORS[r.category]+'"></i></div><div class="num">'+r.value.toFixed(0)+'</div></div>').join("");
+  document.getElementById("legend").innerHTML=LEGEND.map(l=>'<span class="chip" style="background:'+COLORS[l[0]]+';color:'+textOn(l[0])+'">'+l[0]+' '+l[1]+'</span>').join("");
+}
+async function load(){
+  try{
+    const r=await fetch("/api/aggregations"); if(!r.ok) throw new Error(r.status);
+    render(await r.json());
+    document.getElementById("live").textContent="Live";
+    document.getElementById("refreshed").textContent="Refreshed "+new Date().toLocaleTimeString();
+  }catch(e){
+    document.getElementById("live").textContent="Data store offline";
+    document.getElementById("cards").innerHTML='<div class="empty">Cannot reach the data store. Check that the simulator (moto_server) is running.</div>';
+  }
+}
+load(); setInterval(load,10000);
+</script>
+</body></html>

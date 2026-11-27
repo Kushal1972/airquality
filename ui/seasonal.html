@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirWatch | Seasonal analysis</title><link rel="stylesheet" href="/ui/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 18h7"/></svg></div>
+    <div><h1>AirWatch North India</h1><small>Cloud-native air quality intelligence · UCS531</small></div></div>
+  <nav class="nav"><a href="/">Live monitor</a><a class="active" href="/seasonal">Seasonal analysis</a><a href="/api/seasonal" target="_blank">REST API</a></nav>
+  <div class="status"><span class="pill">Kaggle: Air Quality Data in India (2015-2020)</span></div>
+</header>
+<main class="wrap">
+  <section class="hero"><h2>Seasonal PM2.5 patterns, 2015-2020</h2>
+  <p>Monthly average PM2.5 per city, computed with a MapReduce job (mapper, shuffle/sort, reducer) over the Kaggle dataset. Colors follow CPCB PM2.5 categories (indicative).</p></section>
+  <section class="kpis" id="kpis"></section>
+  <div class="section-title"><h3>Monthly profile</h3><span><select id="citySel"></select></span></div>
+  <section class="panel" id="chartPanel"><div id="chartTitle" style="font-weight:700;margin-bottom:8px"></div><div id="chart"></div>
+    <div class="legend" id="legend"></div></section>
+  <div class="section-title"><h3>All cities</h3><span>Click a city to chart it. Last column: Oct-Nov average ÷ Jul-Aug average</span></div>
+  <section class="panel scroll"><table class="heat" id="heat"></table></section>
+  <div class="section-title"><h3>Reading the data</h3><span></span></div>
+  <div class="note">PM2.5 climbs sharply from the monsoon months (Jul-Aug, the cleanest period) to Oct-Nov in most cities. The rise is consistent with crop-residue burning in the region, but it also appears in cities far from the burning belt (for example Kolkata and Mumbai), so this data supports a general seasonal pattern and cannot isolate stubble burning as the cause. Gaps (dashes) are months with no readings in the dataset.</div>
+  <div class="footer">Dataset: "Air Quality Data in India (2015-2020)" on Kaggle (cite the author and check its license). The MapReduce job was run locally in Hadoop Streaming style, with sort standing in for the shuffle phase, not on a Hadoop cluster.</div>
+</main>
+<script>
+const COLORS={"Good":"#1faa59","Satisfactory":"#86c440","Moderate":"#f2c230","Poor":"#f08a24","Very Poor":"#e0412f","Severe":"#9b1c2c"};
+const EDGES=[0,30,60,90,120,250], NAMES=["Good","Satisfactory","Moderate","Poor","Very Poor","Severe"];
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+let DATA={};
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function cat(v){for(let k=0;k<5;k++){ if(v<=EDGES[k+1]) return NAMES[k]; } return "Severe";}
+function textOn(c){return (c==="Satisfactory"||c==="Moderate")?"#101828":"#fff";}
+function monthVal(city,i){const v=DATA[city].monthly_avg_pm25[String(i)]; return v===undefined?null:v;}
+function kpi(k,v,s,color){return '<div class="kpi"><div class="k">'+k+'</div><div class="v"'+(color?' style="color:'+color+'"':'')+'>'+v+'</div><div class="s">'+s+'</div></div>';}
+function drawChart(city){
+  const d=DATA[city], vals=[]; for(let i=1;i<=12;i++) vals.push(monthVal(city,i));
+  const nums=vals.filter(v=>v!==null);
+  if(!nums.length){document.getElementById("chart").innerHTML='<div class="empty">No data for this city.</div>';return;}
+  const W=900,H=320,L=48,R=18,T=20,B=36, iw=W-L-R, ih=H-T-B;
+  const ymax=Math.max(120,Math.ceil(Math.max.apply(null,nums)*1.12/50)*50);
+  const X=i=>L+iw*i/11, Y=v=>T+ih*(1-v/ymax);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Monthly PM2.5 for '+esc(city)+'">';
+  for(let k=0;k<EDGES.length;k++){
+    const lo=EDGES[k]; if(lo>=ymax) break;
+    const hi=Math.min(k<EDGES.length-1?EDGES[k+1]:ymax,ymax);
+    s+='<rect x="'+L+'" y="'+Y(hi)+'" width="'+iw+'" height="'+(Y(lo)-Y(hi))+'" fill="'+COLORS[NAMES[k]]+'" opacity="0.13"/>';
+    s+='<text x="'+(L-8)+'" y="'+(Y(lo)+4)+'" text-anchor="end" fill="#8c9bbd" font-size="10">'+lo+'</text>';
+  }
+  const step=iw/11, x0=X(9)-step/2, x1=X(10)+step/2;
+  s+='<rect x="'+x0+'" y="'+T+'" width="'+(x1-x0)+'" height="'+ih+'" fill="#ffffff" opacity="0.05" stroke="#8c9bbd" stroke-dasharray="4 4" stroke-opacity="0.5"/>';
+  s+='<text x="'+((x0+x1)/2)+'" y="'+(T+12)+'" text-anchor="middle" fill="#8c9bbd" font-size="10">Oct-Nov</text>';
+  MONTHS.forEach((m,i)=>{s+='<text x="'+X(i)+'" y="'+(H-12)+'" text-anchor="middle" fill="#8c9bbd" font-size="11">'+m+'</text>';});
+  const runs=[]; let run=[];
+  vals.forEach((v,i)=>{ if(v===null){ if(run.length) runs.push(run); run=[]; } else run.push([X(i),Y(v)]); });
+  if(run.length) runs.push(run);
+  runs.forEach(r=>{ if(r.length>1) s+='<polyline points="'+r.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ")+'" fill="none" stroke="#9db8ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'; });
+  vals.forEach((v,i)=>{ if(v===null) return;
+    s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="5" fill="'+COLORS[cat(v)]+'" stroke="#0a1020" stroke-width="2"/>'+
+       '<text x="'+X(i)+'" y="'+(Y(v)-11)+'" text-anchor="middle" fill="#eaf0fb" font-size="10" font-weight="600">'+Math.round(v)+'</text>'; });
+  s+='</svg>';
+  document.getElementById("chart").innerHTML=s;
+  const u=d.oct_nov_vs_jul_aug;
+  document.getElementById("chartTitle").textContent=city+" · monthly average PM2.5 (µg/m³)"+(u?" · Oct-Nov is "+u+"× Jul-Aug":"");
+}
+function pick(city){document.getElementById("citySel").value=city; drawChart(city); document.getElementById("chartPanel").scrollIntoView({behavior:"smooth",block:"center"});}
+async function init(){
+  try{
+    const r=await fetch("/api/seasonal"); if(!r.ok) throw new Error(r.status);
+    DATA=await r.json();
+  }catch(e){
+    document.getElementById("chart").innerHTML='<div class="empty">Seasonal data not found. Run the MapReduce step that creates seasonal.tsv.</div>'; return;
+  }
+  const cities=Object.keys(DATA).sort();
+  const withU=cities.filter(c=>DATA[c].oct_nov_vs_jul_aug);
+  const topU=withU.slice().sort((a,b)=>DATA[b].oct_nov_vs_jul_aug-DATA[a].oct_nov_vs_jul_aug)[0];
+  let topNov=null; cities.forEach(c=>{const v=monthVal(c,11); if(v!==null&&(topNov===null||v>topNov[1])) topNov=[c,v];});
+  const focus=cities.includes("Amritsar")?"Amritsar":(withU[0]||null);
+  document.getElementById("kpis").innerHTML=
+    kpi("Cities analysed",cities.length,"2015-2020 daily records")+
+    (topU?kpi("Largest autumn rise",DATA[topU].oct_nov_vs_jul_aug+"×",esc(topU)+" · Oct-Nov vs Jul-Aug","#f08a24"):"")+
+    (topNov?kpi("Highest November PM2.5",Math.round(topNov[1])+' <span style="font-size:14px;color:#8c9bbd">µg/m³</span>',esc(topNov[0])+" · "+cat(topNov[1]),COLORS[cat(topNov[1])]):"")+
+    (focus&&DATA[focus].oct_nov_vs_jul_aug?kpi(esc(focus)+" autumn rise",DATA[focus].oct_nov_vs_jul_aug+"×","Oct-Nov vs Jul-Aug"):"");
+  const sel=document.getElementById("citySel");
+  sel.innerHTML=cities.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+  sel.onchange=()=>drawChart(sel.value);
+  document.getElementById("legend").innerHTML=NAMES.map((n,i)=>'<span class="chip" style="background:'+COLORS[n]+';color:'+textOn(n)+'">'+n+' '+(i<5?(i===0?"0":EDGES[i]+1)+"-"+EDGES[i+1]:"250+")+'</span>').join("");
+  const ranked=cities.slice().sort((a,b)=>(DATA[b].oct_nov_vs_jul_aug||0)-(DATA[a].oct_nov_vs_jul_aug||0));
+  let t='<tr><th style="text-align:left">City</th>'+MONTHS.map(m=>'<th>'+m+'</th>').join("")+'<th>Oct-Nov ÷ Jul-Aug</th></tr>';
+  ranked.forEach(c=>{
+    t+='<tr><td class="city" data-city="'+esc(c)+'">'+esc(c)+'</td>';
+    for(let i=1;i<=12;i++){const v=monthVal(c,i); t+=v===null?'<td style="color:#4d5c82">–</td>':'<td style="background:'+COLORS[cat(v)]+';color:'+textOn(cat(v))+'">'+Math.round(v)+'</td>';}
+    const u=DATA[c].oct_nov_vs_jul_aff||DATA[c].oct_nov_vs_jul_aug;
+    t+='<td class="uplift">'+(u?u+"×":"–")+'</td></tr>';
+  });
+  const heat=document.getElementById("heat"); heat.innerHTML=t;
+  heat.onclick=e=>{const td=e.target.closest("td.city"); if(td) pick(td.dataset.city);};
+  const start=cities.includes("Delhi")?"Delhi":cities[0];
+  sel.value=start; drawChart(start);
+}
+init();
+</script>
+</body></html>
