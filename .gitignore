@@ -162,4 +162,5 @@ cython_debug/
 
 # related to lambda deployment
 *.zip
-package/
+package/city_day.csv
+dummy.zip
