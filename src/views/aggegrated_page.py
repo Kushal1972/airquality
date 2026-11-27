@@ -23,7 +23,7 @@ def create_aggregated_page(aggregations: List[AggregatedMeasurement]) -> str:
                 </style>
             </head>
             <body>
-            <h1>Current Air Quality Indicators for Belgian Cities</h1>
+            <h1>Current Air Quality Indicators for North Indian Cities (Sample Data)</h1>
                 {"".join(aggregation_tables(aggregations))}
             </body>
         </html>

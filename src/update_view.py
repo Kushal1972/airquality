@@ -12,7 +12,7 @@ def update_view():
     aggregations = AggregatedMeasurement.get_all_aggregations()
     full_page = create_aggregated_page(aggregations)
     response = upload_file_to_s3(bucket=S3_VIEW_BUCKET,
-                                 file_contents=full_page,
+                                 file_contents='<meta charset="utf-8">' + full_page,
                                  file_name="index.html",
                                  content_type="text/html")
     print("Uploaded to S3")

@@ -6,7 +6,7 @@
 
 country:
   type: str
-  accepted_values: [BE]
+  accepted_values: [BE, IN]
 unit:
   type: str
   accepted_values: [µg/m³, ppm, ugm3, particles/cm³, iaq, ppb]
