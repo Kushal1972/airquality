@@ -164,3 +164,8 @@ cython_debug/
 *.zip
 package/city_day.csv
 dummy.zip
+city_day.csv
+moto.log
+__pycache__/
+index.html
+.DS_Store
