@@ -102,5 +102,12 @@ def forecast_city(name):
     return jsonify({"error": "city not found"}), 404
 
 
+
+@app.route("/api/feed")
+def api_feed():
+    import live_feed
+    return jsonify(live_feed.STATUS)
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8000)
