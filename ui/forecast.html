@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirWatch | Forecast</title><link rel="stylesheet" href="/ui/style.css"></head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 18h7"/></svg></div>
+    <div><h1>AirWatch North India</h1><small>Cloud-native air quality intelligence · UCS531</small></div></div>
+  <nav class="nav"><a href="/">Live monitor</a><a href="/seasonal">Seasonal analysis</a><a class="active" href="/forecast">Forecast</a><a href="/api/forecast" target="_blank">REST API</a></nav>
+  <div class="status"><span class="pill warn">Statistical forecast</span></div>
+</header>
+<main class="wrap">
+  <section class="hero"><h2>PM2.5 forecast by city</h2>
+  <p>A trend-plus-seasonality regression is fitted on monthly averages from 2015-2019 and projects 2020. Months from 2020 that exist in the dataset are drawn as hollow dots, so the forecast can be compared with what actually happened.</p></section>
+  <section class="kpis" id="kpis"></section>
+  <div class="section-title"><h3>Forecast chart</h3><span><select id="citySel"></select></span></div>
+  <section class="panel"><div id="chartTitle" style="font-weight:700;margin-bottom:8px"></div><div id="chart"></div><div class="legend" id="legend"></div></section>
+  <div class="section-title"><h3>How accurate is it?</h3><span id="evalSub"></span></div>
+  <section class="panel"><div id="evalBox"></div></section>
+  <div class="section-title"><h3>Limits</h3><span></span></div>
+  <div class="note">This is a statistical projection from historical trend and seasonality, not a physical air-quality model. It cannot anticipate weather, policy changes or an unusual burning season. 2020 is left out of fitting because of the COVID-19 lockdown (from March), so observations after that month may sit below the forecast. The dataset ends in mid-2020, so the forecast here is checked against held-out data. Forecasting a coming year needs up-to-date data, for example from CPCB or OpenAQ. The shaded band is an approximate 95% range based on the model's past errors, not a guarantee.</div>
+  <div class="footer">Method: ordinary least squares on monthly mean PM2.5 with a linear trend and yearly seasonal terms (two harmonics), one model per city. Source data: Kaggle "Air Quality Data in India (2015-2020)". Colour bands follow CPCB PM2.5 categories (indicative).</div>
+</main>
+<script>
+const COLORS={"Good":"#1faa59","Satisfactory":"#86c440","Moderate":"#f2c230","Poor":"#f08a24","Very Poor":"#e0412f","Severe":"#9b1c2c"};
+const EDGES=[0,30,60,90,120,250],NAMES=["Good","Satisfactory","Moderate","Poor","Very Poor","Severe"];
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+let D=null;
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function cat(v){for(let k=0;k<5;k++){if(v<=EDGES[k+1])return NAMES[k];}return "Severe";}
+function addM(ym,k){const p=ym.split("-").map(Number);const t=p[0]*12+(p[1]-1)+k;return Math.floor(t/12)+"-"+String(t%12+1).padStart(2,"0");}
+function lab(ym){const p=ym.split("-");return MONTHS[+p[1]-1]+" "+p[0].slice(2);}
+function kpi(k,v,s,color){return '<div class="kpi"><div class="k">'+k+'</div><div class="v"'+(color?' style="color:'+color+'"':'')+'>'+v+'</div><div class="s">'+s+'</div></div>';}
+const UNIT=' <span style="font-size:14px;color:#8c9bbd">µg/m³</span>';
+function renderKpis(city){
+  const c=D.cities[city],fc=c.forecast;
+  const peak=fc.reduce((a,b)=>b.value>a.value?b:a);
+  const g=m=>{const f=fc.find(x=>x.month.endsWith("-"+m));return f?f.value:null;};
+  const w=[g("10"),g("11")],b=[g("07"),g("08")];
+  const ok=w[0]!==null&&w[1]!==null&&b[0]!==null&&b[1]!==null&&(b[0]+b[1])>0;
+  const ratio=ok?((w[0]+w[1])/(b[0]+b[1])).toFixed(2)+"×":"–";
+  const mae=c.backtest_mae_2019;
+  document.getElementById("kpis").innerHTML=
+    kpi("Forecast peak month",lab(peak.month),esc(city),null)+
+    kpi("Peak PM2.5",Math.round(peak.value)+UNIT,cat(peak.value),COLORS[cat(peak.value)])+
+    kpi("Oct-Nov vs Jul-Aug (forecast)",ratio,"Seasonal rise in the forecast",null)+
+    kpi("2019 backtest error",(mae!==null&&mae!==undefined)?mae.toFixed(1)+UNIT:"n/a","Mean absolute error, this city",null);
+}
+function drawChart(city){
+  const c=D.cities[city],fc=c.forecast,H=36,n=H+fc.length,start=fc[0].month,labels=[];
+  for(let k=-H;k<fc.length;k++)labels.push(addM(start,k));
+  const hist=labels.map((l,i)=>(i<H&&c.history[l]!==undefined)?c.history[l]:null);
+  const act=labels.map((l,i)=>(i>=H&&c.actual[l]!==undefined)?c.actual[l]:null);
+  const W=900,Ht=340,L=48,R=18,T=20,B=40,iw=W-L-R,ih=Ht-T-B;
+  const all=[].concat(hist.filter(v=>v!==null),act.filter(v=>v!==null),fc.map(f=>f.high));
+  const ymax=Math.max(120,Math.ceil(Math.max.apply(null,all)*1.08/50)*50);
+  const X=i=>L+iw*i/(n-1),Y=v=>T+ih*(1-v/ymax);
+  let s='<svg viewBox="0 0 '+W+' '+Ht+'" width="100%" role="img" aria-label="Forecast for '+esc(city)+'">';
+  for(let k=0;k<EDGES.length;k++){const lo=EDGES[k];if(lo>=ymax)break;const hi=Math.min(k<EDGES.length-1?EDGES[k+1]:ymax,ymax);
+    s+='<rect x="'+L+'" y="'+Y(hi)+'" width="'+iw+'" height="'+(Y(lo)-Y(hi))+'" fill="'+COLORS[NAMES[k]]+'" opacity="0.13"/>';
+    s+='<text x="'+(L-8)+'" y="'+(Y(lo)+4)+'" text-anchor="end" fill="#8c9bbd" font-size="10">'+lo+'</text>';}
+  const fx0=X(H)-iw/(n-1)/2;
+  s+='<rect x="'+fx0+'" y="'+T+'" width="'+(L+iw-fx0)+'" height="'+ih+'" fill="#ffffff" opacity="0.05"/>';
+  s+='<text x="'+(fx0+8)+'" y="'+(T+12)+'" fill="#8c9bbd" font-size="10">Forecast</text>';
+  labels.forEach((l,i)=>{if(i%6===0)s+='<text x="'+X(i)+'" y="'+(Ht-14)+'" text-anchor="middle" fill="#8c9bbd" font-size="10">'+lab(l)+'</text>';});
+  const up=fc.map((f,j)=>X(H+j).toFixed(1)+","+Y(f.high).toFixed(1));
+  const dn=fc.map((f,j)=>X(H+j).toFixed(1)+","+Y(f.low).toFixed(1)).reverse();
+  s+='<polygon points="'+up.concat(dn).join(" ")+'" fill="#8b5cf6" opacity="0.22"/>';
+  let run=[],runs=[];
+  hist.forEach((v,i)=>{if(v===null){if(run.length)runs.push(run);run=[];}else run.push(X(i).toFixed(1)+","+Y(v).toFixed(1));});
+  if(run.length)runs.push(run);
+  runs.forEach(r=>{if(r.length>1)s+='<polyline points="'+r.join(" ")+'" fill="none" stroke="#9db8ff" stroke-width="2.2" stroke-linejoin="round"/>';});
+  hist.forEach((v,i)=>{if(v!==null)s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="2.6" fill="#9db8ff"/>';});
+  s+='<polyline points="'+fc.map((f,j)=>X(H+j).toFixed(1)+","+Y(f.value).toFixed(1)).join(" ")+'" fill="none" stroke="#c4a8ff" stroke-width="2.4" stroke-dasharray="6 4"/>';
+  fc.forEach((f,j)=>{s+='<circle cx="'+X(H+j)+'" cy="'+Y(f.value)+'" r="4.5" fill="'+COLORS[cat(f.value)]+'" stroke="#0a1020" stroke-width="2"/><text x="'+X(H+j)+'" y="'+(Y(f.high)-6)+'" text-anchor="middle" fill="#eaf0fb" font-size="10" font-weight="600">'+Math.round(f.value)+'</text>';});
+  act.forEach((v,i)=>{if(v!==null)s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="5" fill="none" stroke="#ffffff" stroke-width="2"/>';});
+  s+='</svg>';
+  document.getElementById("chart").innerHTML=s;
+  document.getElementById("chartTitle").textContent=city+" · monthly mean PM2.5 (µg/m³), history and 2020 forecast";
+  document.getElementById("legend").innerHTML=
+    '<span class="chip" style="background:#1a2748;color:#9db8ff">● History (monthly mean)</span>'+
+    '<span class="chip" style="background:#2a1f4d;color:#c4a8ff">- - Forecast, shaded ≈ 95% range</span>'+
+    '<span class="chip" style="background:#1a2748;color:#fff">○ Actual 2020 (where available)</span>';
+}
+function renderEval(){
+  const e=D.evaluation,box=document.getElementById("evalBox");
+  if(!e||e.model_mae===null||e.model_mae===undefined){box.innerHTML='<div class="empty">Not enough data for a backtest.</div>';return;}
+  document.getElementById("evalSub").textContent="Backtest on "+e.test_period+", "+e.n_cities+" cities";
+  const rows=[["Trend + seasonality regression (ours)",e.model_mae],["Same month, previous year",e.seasonal_naive_mae],["Average of that month in training years",e.month_avg_mae]];
+  const best=Math.min.apply(null,rows.map(r=>r[1]));
+  let h='<table class="heat" style="max-width:640px"><tr><th style="text-align:left">Method</th><th>MAE (µg/m³)</th></tr>';
+  rows.forEach(r=>{const isBest=r[1]===best;h+='<tr><td class="city" style="cursor:default">'+r[0]+'</td><td class="uplift"'+(isBest?' style="color:#1faa59"':'')+'>'+r[1].toFixed(1)+(isBest?' ✓':'')+'</td></tr>';});
+  h+='</table><p style="color:#8c9bbd;font-size:13px;line-height:1.55;margin:14px 0 0">MAE is the average gap between predicted and observed monthly PM2.5 (lower is better). The model was fitted on 2015-2018 and tested on 2019, which it had not seen.';
+  if(e.holdout_janfeb_2020_mae!==null&&e.holdout_janfeb_2020_mae!==undefined)h+=' On the pre-lockdown months of Jan-Feb 2020 the average error was '+e.holdout_janfeb_2020_mae.toFixed(1)+' µg/m³.';
+  box.innerHTML=h+'</p>';
+}
+async function init(){
+  try{const r=await fetch("/api/forecast");if(!r.ok)throw new Error(r.status);D=await r.json();if(!D.cities)throw new Error("no data");}
+  catch(e){document.getElementById("chart").innerHTML='<div class="empty">forecast.json not found. Run: python forecast_build.py</div>';return;}
+  const cities=Object.keys(D.cities).sort();
+  const sel=document.getElementById("citySel");
+  sel.innerHTML=cities.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+  const first=["Amritsar","Delhi"].find(c=>cities.includes(c))||cities[0];
+  sel.value=first;
+  const show=()=>{renderKpis(sel.value);drawChart(sel.value);};
+  sel.onchange=show;show();renderEval();
+}
+init();
+</script>
+</body></html>

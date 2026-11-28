@@ -69,5 +69,38 @@ def seasonal_api():
     return jsonify(out)
 
 
+import json as _json
+
+
+def _load_forecast():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "forecast.json"), encoding="utf-8") as f:
+        return _json.load(f)
+
+
+@app.route("/forecast")
+def forecast_page():
+    return Response(read_ui("forecast.html"), mimetype="text/html")
+
+
+@app.route("/api/forecast")
+def forecast_all():
+    try:
+        return jsonify(_load_forecast())
+    except Exception as e:
+        return jsonify({"error": "forecast.json not available", "detail": str(e)}), 503
+
+
+@app.route("/api/forecast/<name>")
+def forecast_city(name):
+    try:
+        data = _load_forecast()
+    except Exception as e:
+        return jsonify({"error": "forecast.json not available", "detail": str(e)}), 503
+    for city, v in data["cities"].items():
+        if city.lower() == name.lower():
+            return jsonify(v)
+    return jsonify({"error": "city not found"}), 404
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=8000)
