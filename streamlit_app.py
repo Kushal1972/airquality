@@ -54,6 +54,24 @@ FORECAST_FILE = os.path.join(HERE, "forecast.json")
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 CATS = ["Good", "Satisfactory", "Moderate", "Poor", "Very Poor", "Severe"]
 PM25_EDGES = [0, 30, 60, 90, 120, 250]
+AQI_BREAKPOINTS = {
+    "PM2.5": [
+        (0, 30, 0, 50),
+        (30, 60, 51, 100),
+        (60, 90, 101, 200),
+        (90, 120, 201, 300),
+        (120, 250, 301, 400),
+        (250, 500, 401, 500),
+    ],
+    "PM10": [
+        (0, 50, 0, 50),
+        (50, 100, 51, 100),
+        (100, 250, 101, 200),
+        (250, 350, 201, 300),
+        (350, 430, 301, 400),
+        (430, 600, 401, 500),
+    ],
+}
 HEALTH = {
     "Good": "Minimal impact.",
     "Satisfactory": "May cause minor breathing discomfort to sensitive people.",
@@ -143,6 +161,48 @@ def category(param, value):
     from app import category as _category
 
     return _category(param, value)
+
+
+def sub_index(param, value):
+    """Calculate the CPCB sub-index for PM2.5 or PM10."""
+    bands = AQI_BREAKPOINTS.get(param)
+    if not bands or value is None:
+        return None
+    val = max(0.0, float(value))
+    for c_lo, c_hi, i_lo, i_hi in bands:
+        if val <= c_hi:
+            return round(i_lo + ((i_hi - i_lo) / (c_hi - c_lo)) * (val - c_lo))
+    c_lo, c_hi, i_lo, i_hi = bands[-1]
+    return round(i_lo + ((i_hi - i_lo) / (c_hi - c_lo)) * (val - c_lo))
+
+
+def aqi_category(aqi):
+    """Map numeric AQI to CPCB category name."""
+    if aqi <= 50:
+        return "Good"
+    if aqi <= 100:
+        return "Satisfactory"
+    if aqi <= 200:
+        return "Moderate"
+    if aqi <= 300:
+        return "Poor"
+    if aqi <= 400:
+        return "Very Poor"
+    return "Severe"
+
+
+def compute_city_aqi(city_df):
+    """Return (overall_aqi, category, dominant_pollutant) for a city's rows."""
+    subs = {}
+    for _, r in city_df.iterrows():
+        si = sub_index(r["Pollutant"], r["Value"])
+        if si is not None:
+            subs[r["Pollutant"]] = si
+    if not subs:
+        return None, None, None
+    dominant = max(subs, key=subs.get)
+    overall = subs[dominant]
+    return overall, aqi_category(overall), dominant
 
 
 def color_of(cat):
@@ -293,8 +353,20 @@ def live_dashboard():
     city = st.selectbox("Select a city", cities, index=default_index(cities, ["Amritsar", "Delhi"]),
                         key="live_city")
     sel = df[df["City"] == city]
-    cols = st.columns(max(len(sel), 1))
-    for col, (_, r) in zip(cols, sel.iterrows()):
+    overall_aqi, overall_cat, dominant_pollutant = compute_city_aqi(sel)
+
+    cols = st.columns(len(sel) + 1)
+
+    if overall_aqi is not None:
+        with cols[0].container(border=True):
+            st.markdown("**Overall AQI**")
+            st.markdown(f"<span style='font-size:34px;font-weight:700'>{overall_aqi}</span>",
+                        unsafe_allow_html=True)
+            st.markdown(badge(overall_cat), unsafe_allow_html=True)
+            st.progress(min(overall_aqi / 500.0, 1.0))
+            st.caption(f"Prominent pollutant: {dominant_pollutant}")
+
+    for col, (_, r) in zip(cols[1:], sel.iterrows()):
         with col.container(border=True):
             st.markdown(f"**{r['Pollutant']}**")
             st.markdown(f"<span style='font-size:34px;font-weight:700'>{r['Value']}</span> {r['Unit']}",
@@ -302,15 +374,28 @@ def live_dashboard():
             st.markdown(badge(r["Category"]), unsafe_allow_html=True)
             st.progress(min(r["Value"] / 450.0, 1.0))
             st.caption(f"{r['Readings']} readings in window · updated {r['Updated (local)']}")
-    st.info(HEALTH[sel[sel['Pollutant'] == 'PM2.5'].iloc[0]['Category']]
-            if not sel[sel['Pollutant'] == 'PM2.5'].empty else "No PM2.5 reading for this city yet.")
+
+    if overall_cat:
+        st.info(HEALTH[overall_cat])
+    elif not sel[sel['Pollutant'] == 'PM2.5'].empty:
+        st.info(HEALTH[sel[sel['Pollutant'] == 'PM2.5'].iloc[0]['Category']])
+    else:
+        st.info("No PM2.5 reading for this city yet.")
 
     st.subheader("All cities")
     grid = st.columns(3)
     for i, name in enumerate(cities):
+        city_rows = df[df["City"] == name]
+        c_aqi, c_cat, c_dom = compute_city_aqi(city_rows)
         with grid[i % 3].container(border=True):
             st.markdown(f"**{name}**")
-            for _, r in df[df["City"] == name].iterrows():
+            if c_aqi is not None:
+                st.markdown(
+                    f"AQI: **{c_aqi}** &nbsp; {badge(c_cat)} &nbsp; "
+                    f"<span style='color:#666;font-size:12px'>({c_dom})</span>",
+                    unsafe_allow_html=True,
+                )
+            for _, r in city_rows.iterrows():
                 st.markdown(
                     f"{r['Pollutant']}: **{r['Value']}** {r['Unit']} &nbsp; {badge(r['Category'])}",
                     unsafe_allow_html=True,
@@ -515,27 +600,27 @@ digraph G {
   edge [color="#555555"];
 
   subgraph cluster_live { label="Live pipeline (event-driven)"; fontname="Helvetica"; color="#999999";
-    api  [label="Open-Meteo\\nAir Quality API\\n(Copernicus CAMS)", fillcolor="#fff4e0", color="#e0a030"];
-    feed [label="Feed script\\n(polls every 10 min)"];
-    sqs  [label="Message queue\\n(Amazon SQS)"];
-    fn   [label="Serverless handler\\n(AWS Lambda)\\nvalidate - aggregate - render"];
-    meas [label="DynamoDB\\nmeasurements", shape=cylinder];
-    agg  [label="DynamoDB\\naggregations\\n(3-hour averages)", shape=cylinder];
-    s3   [label="Object storage\\n(Amazon S3)\\nstatic HTML page", shape=folder];
+    api  [label="Open-Meteo\nAir Quality API\n(Copernicus CAMS)", fillcolor="#fff4e0", color="#e0a030"];
+    feed [label="Feed script\n(polls every 10 min)"];
+    sqs  [label="Message queue\n(Amazon SQS)"];
+    fn   [label="Serverless handler\n(AWS Lambda)\nvalidate - aggregate - render"];
+    meas [label="DynamoDB\nmeasurements", shape=cylinder];
+    agg  [label="DynamoDB\naggregations\n(3-hour averages)", shape=cylinder];
+    s3   [label="Object storage\n(Amazon S3)\nstatic HTML page", shape=folder];
     api -> feed -> sqs -> fn;
     fn -> meas; fn -> agg; fn -> s3;
   }
 
   subgraph cluster_batch { label="Batch analysis (Kaggle 2015-2020)"; fontname="Helvetica"; color="#999999";
-    kag [label="Kaggle dataset\\ncity_day.csv", fillcolor="#fff4e0", color="#e0a030"];
-    mr  [label="MapReduce job\\nmapper - shuffle/sort - reducer"];
-    tsv [label="seasonal.tsv\\nmonthly.tsv", shape=note];
-    fcm [label="Forecast model\\nseasonal regression"];
+    kag [label="Kaggle dataset\ncity_day.csv", fillcolor="#fff4e0", color="#e0a030"];
+    mr  [label="MapReduce job\nmapper - shuffle/sort - reducer"];
+    tsv [label="seasonal.tsv\nmonthly.tsv", shape=note];
+    fcm [label="Forecast model\nseasonal regression"];
     fj  [label="forecast.json", shape=note];
     kag -> mr -> tsv -> fcm -> fj;
   }
 
-  dash [label="Dashboard\\n(Streamlit / Flask + REST API)", fillcolor="#e6f7ec", color="#2e9e5b"];
+  dash [label="Dashboard\n(Streamlit / Flask + REST API)", fillcolor="#e6f7ec", color="#2e9e5b"];
   user [label="User", shape=ellipse, fillcolor="#ffffff", color="#555555"];
   agg -> dash; tsv -> dash; fj -> dash;
   dash -> user; s3 -> user [style=dashed, label="public page"];
