@@ -4,3 +4,5 @@ moto[sqs,s3,dynamodb]>=5.0
 PyYAML
 flask
 pandas
+altair
+jinja2
