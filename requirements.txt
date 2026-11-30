@@ -1,0 +1,6 @@
+streamlit>=1.37
+boto3
+moto[sqs,s3,dynamodb]>=5.0
+PyYAML
+flask
+pandas
