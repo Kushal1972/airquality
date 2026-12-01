@@ -85,7 +85,7 @@
 
 * Dynamodb makes an assumption that all parameters will be available at least in the first 1000 items for a partition. This assumption is not robust
 
----
+```
 
 ## Project File Structure
 
@@ -107,11 +107,11 @@
 ## Deployment & Operations Guide
 
 ### 1. Start EC2, Retrieve Dynamic Public IP & Connect via SSH
-aws ec2 start-instances --instance-ids i-0f6b495859cc40efe --region ap-southeast-2
-aws ec2 wait instance-running --instance-ids i-0f6b495859cc40efe --region ap-southeast-2
-NEW_IP=$(aws ec2 describe-instances --instance-ids i-0f6b495859cc40efe --region ap-southeast-2 --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+aws ec2 start-instances --instance-ids <INSTANCE_ID> --region ap-southeast-2
+aws ec2 wait instance-running --instance-ids <INSTANCE_ID> --region ap-southeast-2
+NEW_IP=$(aws ec2 describe-instances --instance-ids <INSTANCE_ID> --region ap-southeast-2 --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
 echo "http://$NEW_IP:8501"
-aws ec2-instance-connect send-ssh-public-key --instance-id i-0f6b495859cc40efe --instance-os-user ubuntu --region ap-southeast-2 --ssh-public-key file://~/.ssh/airwatch_key.pub
+aws ec2-instance-connect send-ssh-public-key --instance-id <INSTANCE_ID> --instance-os-user ubuntu --region ap-southeast-2 --ssh-public-key file://~/.ssh/airwatch_key.pub
 ssh -o StrictHostKeyChecking=no -i ~/.ssh/airwatch_key ubuntu@$NEW_IP
 
 ### 2. Launch the Live Streamlit Server on EC2
@@ -126,4 +126,4 @@ cat streamlit.log
 
 ### 3. Pause Compute After Use
 Exit the EC2 SSH session (exit) and run in CloudShell:
-aws ec2 stop-instances --instance-ids i-0f6b495859cc40efe --region ap-southeast-2
+aws ec2 stop-instances --instance-ids <INSTANCE_ID> --region ap-southeast-2
