@@ -8,12 +8,10 @@
 
 ## Team & Supervision
 
-| Name | Roll Number |
-| :--- | :--- | :--- |
 | **Kushal** | `1024160003` |
 | **Aryan Chaturvedi** | `1024160009` |
 | **Uday Singh** | `1024160031` |
-| **Faculty Supervisor** | **VP Singh** |
+| **Faculty Supervisor** | **Dr. VP Singh** |
 
 ---
 
