@@ -43,7 +43,7 @@
 
 ### 4. Dual Presentation Tiers & Live Architecture View (`Tab 4`)
 * **Interactive EC2 Dashboard:** Multi-tab Streamlit web application hosted on Ubuntu 22.04 (`t3.micro`, TCP port `8501`).
-* **Zero-Compute S3 Static Webpage:** Automatically regenerated public HTML status page hosted on Amazon S3 (`airquality-web-057101426312.s3-website.ap-southeast-2.amazonaws.com`) updated directly by AWS Lambda on every ingestion cycle.
+* **Zero-Compute S3 Static Webpage:** Automatically regenerated public HTML status page hosted on Amazon S3 (`airquality-web-<AWS_ACCOUNT_ID>-website.ap-southeast-2.amazonaws.com`) updated directly by AWS Lambda on every ingestion cycle.
 
 ---
 
